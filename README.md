@@ -25,7 +25,7 @@
 Python 3.10 이상이 필요합니다.
 
 ```bash
-git clone https://github.com/ssiloh/ko-ja-literal-translator.git
+git clone https://github.com/zustuser/ko-ja-literal-translator.git
 cd ko-ja-literal-translator
 python -m venv .venv
 # Windows: .venv\Scripts\activate     macOS/Linux: source .venv/bin/activate
