@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# 빌드 스크립트가 받는 원본 / 만드는 색인 (용량이 커서 저장소에 넣지 않음)
+data/raw/
+data/jmdict.sqlite
+data/*.tmp

@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>한일 직역 번역기</title>
+<style>
+:root {
+  --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a65; --line: #e2e0d8;
+  --accent: #b5472a; --accent-soft: #f6e3dc; --amb: #8a5a00; --amb-soft: #fff1cf;
+  --hanja: #2f5d8a; --ai: #5c3f8f; --gram: #4b6b3a; --keep: #8a8a8a;
+  --radius: 10px; --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161614; --panel: #201f1c; --ink: #ecebe6; --muted: #a09e96; --line: #34332e;
+    --accent: #e0765a; --accent-soft: #3a241d; --amb: #f0c060; --amb-soft: #3a2f14;
+    --hanja: #7fb0e0; --ai: #b9a0e8; --gram: #9cc58a; --keep: #8f8f8f;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161614; --panel: #201f1c; --ink: #ecebe6; --muted: #a09e96; --line: #34332e;
+  --accent: #e0765a; --accent-soft: #3a241d; --amb: #f0c060; --amb-soft: #3a2f14;
+  --hanja: #7fb0e0; --ai: #b9a0e8; --gram: #9cc58a; --keep: #8f8f8f;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.6 "Pretendard", "Noto Sans KR", "Noto Sans JP", "Malgun Gothic", "Yu Gothic", system-ui, sans-serif;
+}
+header { max-width: 1100px; margin: 0 auto; padding: 28px 16px 8px; display: flex; gap: 16px; align-items: baseline; flex-wrap: wrap; }
+h1 { font-size: 22px; margin: 0; letter-spacing: -0.02em; }
+h1 span { color: var(--accent); }
+.sub { color: var(--muted); font-size: 14px; }
+.spacer { flex: 1; }
+main { max-width: 1100px; margin: 0 auto; padding: 8px 16px 48px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--panel); }
+.seg button { border: 0; background: transparent; color: var(--ink); padding: 6px 14px; font: inherit; font-size: 14px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; min-height: 180px; position: relative; }
+.panel h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 8px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+textarea { width: 100%; min-height: 150px; border: 0; outline: none; resize: vertical; background: transparent; color: var(--ink); font: inherit; font-size: 19px; }
+.out { font-size: 19px; line-height: 2.1; word-break: keep-all; }
+.chip { display: inline; padding: 2px 1px; border-radius: 5px; cursor: default; position: relative; }
+.chip.amb { background: var(--amb-soft); border-bottom: 2px dotted var(--amb); cursor: pointer; }
+.chip.amb:hover, .chip.open { outline: 2px solid var(--amb); }
+.chip .n { font-size: 10px; vertical-align: super; color: var(--amb); font-weight: 700; margin-left: 1px; }
+.chip.empty { color: var(--muted); font-size: 13px; }
+.chip.keep { color: var(--keep); }
+.menu { position: absolute; z-index: 10; min-width: 240px; max-width: 360px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(0,0,0,.18); padding: 6px; line-height: 1.4; }
+.menu button { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--ink); padding: 8px 10px; border-radius: 7px; font: inherit; cursor: pointer; }
+.menu button:hover, .menu button.sel { background: var(--accent-soft); }
+.menu .t { font-size: 18px; }
+.menu .m { font-size: 12px; color: var(--muted); display: block; margin-top: 2px; }
+.tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid currentColor; margin-left: 6px; vertical-align: middle; }
+.tag.hanja, .tag.hanja-raw { color: var(--hanja); } .tag.ai { color: var(--ai); } .tag.grammar { color: var(--gram); }
+.tag.keep, .tag.translit { color: var(--keep); }
+.tools { position: absolute; right: 10px; top: 8px; display: flex; gap: 6px; }
+.icon-btn { border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 7px; padding: 3px 9px; font: inherit; font-size: 13px; cursor: pointer; }
+.icon-btn:hover { color: var(--ink); }
+.notes { color: var(--amb); font-size: 13px; margin-top: 8px; }
+.status { color: var(--muted); font-size: 13px; min-height: 20px; margin-top: 6px; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; background: color-mix(in srgb, var(--panel) 85%, var(--line)); }
+td.src { white-space: nowrap; font-weight: 600; }
+td .alt { color: var(--muted); }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin-top: 12px; }
+.examples { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.examples button { border: 1px dashed var(--line); background: transparent; color: var(--muted); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+.examples button:hover { color: var(--ink); border-color: var(--muted); }
+footer { max-width: 1100px; margin: 0 auto; padding: 0 16px 32px; color: var(--muted); font-size: 12px; }
+footer a { color: inherit; }
+</style>
+</head>
+<body>
+<header>
+  <h1>한일 <span>직역</span> 번역기</h1>
+  <div class="sub">형태소 1:1 대응 · 같은 한자어원 우선 · 동음이의어 후보 전부 표시</div>
+  <div class="spacer"></div>
+  <button class="icon-btn" id="theme" title="밝게/어둡게">◐</button>
+</header>
+<main>
+  <div class="controls">
+    <div class="seg" id="dir">
+      <button data-v="auto" aria-pressed="true">자동</button>
+      <button data-v="ko2ja" aria-pressed="false">한 → 일</button>
+      <button data-v="ja2ko" aria-pressed="false">일 → 한</button>
+    </div>
+    <div class="seg" id="mode">
+      <button data-v="literal" aria-pressed="true" title="한자어는 같은 한자를 쓰는 말이 먼저">직역 (한자어원 우선)</button>
+      <button data-v="meaning" aria-pressed="false" title="AI 사전의 의미 대응어가 먼저">의미 우선</button>
+    </div>
+  </div>
+  <div class="grid">
+    <section class="panel">
+      <h2>원문</h2>
+      <textarea id="src" placeholder="한국어 또는 일본어 문장을 입력하세요" autofocus>저는 학교에서 공부했습니다. 너무 비싸네요.</textarea>
+    </section>
+    <section class="panel">
+      <h2 id="outTitle">번역</h2>
+      <div class="tools"><button class="icon-btn" id="copy">복사</button></div>
+      <div class="out" id="out"></div>
+      <div class="notes" id="notes"></div>
+    </section>
+  </div>
+  <div class="status" id="status"></div>
+  <div class="examples" id="examples"></div>
+  <div class="legend">
+    <span><span class="tag hanja">한자</span> 같은 한자어원 (JMdict)</span>
+    <span><span class="tag ai">AI</span> AI 비공식 한일 사전</span>
+    <span><span class="tag grammar">문법</span> 조사·어미 대응</span>
+    <span><span class="tag keep">원문</span> 사전에 없음/음역</span>
+    <span>점선 밑줄 = 후보가 여러 개 (눌러서 선택)</span>
+  </div>
+  <table id="table" hidden>
+    <thead><tr><th>원문</th><th>선택된 번역</th><th>다른 후보</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</main>
+<footer id="foot">JMdict (EDRDG, CC BY-SA 4.0) · Unicode Unihan · Kiwi · MeCab/UniDic</footer>
+<script>
+const $ = (s) => document.querySelector(s);
+const state = { dir: "auto", mode: "literal", result: null, picks: [] };
+const SRC_LABEL = { hanja: "한자", "hanja-raw": "한자", ai: "AI", grammar: "문법", keep: "원문", translit: "음역" };
+const EXAMPLES = [
+  "사기를 당했어요.", "말이 빨리 달린다.", "내일 친구와 같이 영화를 봅시다.", "읽기 쉬운 책",
+  "私は日本語を勉強しています。", "食べすぎた。", "この本は高すぎます。", "静かな部屋で本を読んだ。",
+];
+
+try {
+  const t = localStorage.getItem("kojalit-theme");
+  if (t) document.documentElement.dataset.theme = t;
+} catch (e) {}
+$("#theme").onclick = () => {
+  const cur = document.documentElement.dataset.theme ||
+    (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const next = cur === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("kojalit-theme", next); } catch (e) {}
+};
+
+function segInit(id, key) {
+  $(id).querySelectorAll("button").forEach((b) => {
+    b.onclick = () => {
+      $(id).querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+      state[key] = b.dataset.v;
+      run();
+    };
+  });
+}
+segInit("#dir", "dir");
+segInit("#mode", "mode");
+
+EXAMPLES.forEach((s) => {
+  const b = document.createElement("button");
+  b.textContent = s;
+  b.onclick = () => { $("#src").value = s; run(); };
+  $("#examples").appendChild(b);
+});
+
+let timer, seq = 0;
+$("#src").addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(run, 350); });
+
+async function run() {
+  const text = $("#src").value;
+  const my = ++seq;
+  $("#status").textContent = "번역 중…";
+  try {
+    const r = await fetch("/api/translate", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, direction: state.dir, mode: state.mode, max_cands: 6 }),
+    });
+    if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+    const data = await r.json();
+    if (my !== seq) return;
+    state.result = data;
+    state.picks = data.phrases.map(() => 0);
+    render();
+    $("#status").textContent = data.direction === "ko2ja" ? "한국어 → 일본어" : data.phrases.length ? "일본어 → 한국어" : "";
+  } catch (e) {
+    $("#status").textContent = "오류: " + e.message;
+  }
+}
+
+function sentence() {
+  const ps = state.result?.phrases || [];
+  let s = "";
+  ps.forEach((p, i) => {
+    const c = p.cands[state.picks[i]];
+    if (p.space_before && s) s += " ";
+    s += c ? c.text : "";
+  });
+  return s;
+}
+
+function closeMenu() {
+  document.querySelectorAll(".menu").forEach((m) => m.remove());
+  document.querySelectorAll(".chip.open").forEach((c) => c.classList.remove("open"));
+}
+document.addEventListener("click", (e) => { if (!e.target.closest(".menu, .chip.amb")) closeMenu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+
+function meta(c) {
+  return [c.reading && `読み ${c.reading}`, c.hanja && c.source !== "hanja" && `漢字 ${c.hanja}`, c.note, c.gloss]
+    .filter(Boolean).join(" · ");
+}
+
+function render() {
+  const out = $("#out");
+  out.innerHTML = "";
+  const ps = state.result.phrases;
+  ps.forEach((p, i) => {
+    if (p.space_before && i > 0) out.appendChild(document.createTextNode(" "));
+    const c = p.cands[state.picks[i]] || { text: "" };
+    const el = document.createElement("span");
+    el.className = "chip" + (p.ambiguous ? " amb" : "") + (c.text ? "" : " empty") + (c.source === "keep" ? " keep" : "");
+    el.textContent = c.text || (p.ambiguous ? "∅" : "");
+    el.title = `${p.src}${meta(c) ? " — " + meta(c) : ""}`;
+    if (p.ambiguous) {
+      const n = document.createElement("span");
+      n.className = "n";
+      n.textContent = p.cands.length;
+      el.appendChild(n);
+      el.onclick = (e) => { e.stopPropagation(); openMenu(el, i); };
+    }
+    out.appendChild(el);
+  });
+  $("#outTitle").textContent = state.result.direction === "ko2ja" ? "번역 · 日本語" : "번역 · 한국어";
+  $("#notes").textContent = (state.result.notes || []).join(" ");
+  renderTable();
+}
+
+function openMenu(el, i) {
+  const wasOpen = el.classList.contains("open");
+  closeMenu();
+  if (wasOpen) return;
+  el.classList.add("open");
+  const p = state.result.phrases[i];
+  const m = document.createElement("div");
+  m.className = "menu";
+  const head = document.createElement("div");
+  head.style.cssText = "font-size:12px;color:var(--muted);padding:4px 10px 6px";
+  head.textContent = `원문: ${p.src}`;
+  m.appendChild(head);
+  p.cands.forEach((c, k) => {
+    const b = document.createElement("button");
+    if (k === state.picks[i]) b.className = "sel";
+    const t = document.createElement("span");
+    t.className = "t";
+    t.textContent = c.text || "∅ (뒤 술어에 반영)";
+    const tag = document.createElement("span");
+    tag.className = "tag " + c.source;
+    tag.textContent = SRC_LABEL[c.source] || c.source;
+    const mm = document.createElement("span");
+    mm.className = "m";
+    mm.textContent = meta(c);
+    b.append(t, tag, mm);
+    b.onclick = (e) => { e.stopPropagation(); state.picks[i] = k; closeMenu(); render(); };
+    m.appendChild(b);
+  });
+  document.body.appendChild(m);
+  const r = el.getBoundingClientRect();
+  const left = Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - m.offsetWidth - 16);
+  m.style.left = Math.max(16, left) + "px";
+  m.style.top = window.scrollY + r.bottom + 6 + "px";
+}
+
+function renderTable() {
+  const tb = $("#table tbody");
+  tb.innerHTML = "";
+  const ps = state.result.phrases.filter((p) => p.kind !== "punct");
+  $("#table").hidden = !ps.length;
+  state.result.phrases.forEach((p, i) => {
+    if (p.kind === "punct") return;
+    const tr = document.createElement("tr");
+    const c = p.cands[state.picks[i]] || { text: "", source: "keep" };
+    const td1 = document.createElement("td"); td1.className = "src"; td1.textContent = p.src;
+    const td2 = document.createElement("td");
+    td2.textContent = c.text || "∅";
+    const tag = document.createElement("span"); tag.className = "tag " + c.source; tag.textContent = SRC_LABEL[c.source] || c.source;
+    td2.appendChild(tag);
+    if (meta(c)) { const mm = document.createElement("div"); mm.className = "alt"; mm.style.fontSize = "12px"; mm.textContent = meta(c); td2.appendChild(mm); }
+    const td3 = document.createElement("td"); td3.className = "alt";
+    td3.textContent = p.cands.filter((_, k) => k !== state.picks[i]).map((x) => x.text || "∅").join(" / ") || "—";
+    tr.append(td1, td2, td3);
+    tb.appendChild(tr);
+  });
+}
+
+$("#copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(sentence()); $("#copy").textContent = "복사됨"; }
+  catch (e) { $("#copy").textContent = "실패"; }
+  setTimeout(() => ($("#copy").textContent = "복사"), 1200);
+};
+
+fetch("/api/info").then((r) => r.json()).then((i) => {
+  $("#foot").textContent = `kojalit ${i.version} · JMdict ${i.jmdict_date || "?"} (EDRDG, CC BY-SA 4.0) · AI 비공식 한일 사전 ${i.ai_dict_entries}항목 · Unicode Unihan · Kiwi · MeCab/UniDic`;
+}).catch(() => {});
+run();
+</script>
+</body>
+</html>
