@@ -116,6 +116,7 @@ r.to_dict()                         # 웹 API 와 같은 JSON 구조
 - `core.tsv`: 고유어, 대명사, 의존명사, 부사, 동사·형용사, 한자가 같지만 뜻이 다른 말
 - `sino.tsv`: 자주 쓰는 한자어와 외래어
 - `basic.tsv`: 일상 기본어 보충 (신체·음식·동사·형용사·부사)
+- `youtube.tsv`: 구어·시사 어휘 (슈카월드·ReHacQ 최근 영상 60편 스크립트의 빈도 상위 빈틈에서 작성)
 - `generated.tsv`: 아래 `generate` 명령이 추가하는 파일
 
 ```bash
@@ -179,6 +180,10 @@ python scripts/build_ai_dict.py generate --text 내문장들.txt --limit 200
 1. `kojalit/grammar.py`의 표를 고칩니다. 예를 들어 `JA_STEM_AUX`에 `"合う": "together"`를 추가하고, 대응하는 한국어를 `KO_OP_PREFIX`나 `KO_OP_MORPHS`에 넣습니다.
 2. 일본어 형태가 새로 필요하면 `kojalit/jconj.py`의 `derive()`에 추가합니다.
 3. `python scripts/gen_rules.py`로 `docs/RULES.md`를 다시 생성하고, `python -m pytest`로 회귀 테스트를 돌립니다.
+
+## 기획
+
+앞으로의 개선 항목은 [`docs/기획서.md`](docs/기획서.md)에 정리되어 있습니다.
 
 ## 한계
 

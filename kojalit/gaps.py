@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import Counter
 
-from . import aidict, hanja, jmdict
+from . import aidict, grammar as G, hanja, jmdict
 
 KO_TAGS = {"NNG", "NNP", "NNB", "NP", "NR", "VV", "VA", "MAG", "MAJ", "MM", "IC", "XR"}
 JA_POS1 = {"名詞", "代名詞", "形状詞", "動詞", "形容詞", "副詞", "連体詞", "接続詞", "感動詞"}
@@ -31,6 +31,8 @@ def missing_ko(text: str, kiwi) -> list[dict]:
             tag = t.tag.split("-")[0]
             if tag not in KO_TAGS or aidict.lookup_ko(t.form, tag):
                 continue
+            if tag == "MAG" and (t.form in ("안", "못") or t.form in G.KO_ADV_OP):
+                continue  # 문법 규칙으로 처리되는 부사 (부정, 너무·계속)
             if tag in ("VV", "VA"):
                 if t.form.endswith("하") and len(t.form) > 1:
                     continue  # 한자어 + 하다 는 한자음으로 처리된다

@@ -227,7 +227,7 @@ class JaToKo:
             words.append(W(m.surface, f.pos1, f.pos2 or "", f.cType or "", f.cForm or "",
                            f.lemma or m.surface, f.orthBase or m.surface, f.kana or "", s, e,
                            f.goshu or "", f.pos3 or ""))
-        words = self._merge_neg_copula(words)
+        words = self._merge_compound_particles(self._merge_neg_copula(words))
         segs: list[Seg] = []
         cur: Seg | None = None
 
@@ -336,7 +336,7 @@ class JaToKo:
             if p1 in ("名詞", "代名詞", "形状詞", "接頭辞", "接尾辞"):
                 bases = self.noun_bases(w)
                 if p1 == "形状詞":
-                    va = [Base([(e.ko_stem[:-1] if e.ko_stem.endswith("하") else e.ko_stem, "XR")],
+                    va = [Base([(e.ko_stem[:-1], "XR")] if e.ko_stem.endswith("하") else [(e.ko_stem, "VA")],
                                 Candidate(e.ko, "ai", lemma=w.base, note=e.note))
                           for e in aidict.lookup_ja(w.base) if e.ko_pos == "VA"]
                     if va:
@@ -379,9 +379,9 @@ class JaToKo:
             if kind == "XSV":
                 new.append(Base(m + [("하", "XSV")], b.cand, verb=True))
             elif kind == "XSA":
-                if m and m[-1][1] == "XR":
-                    new.append(Base(m + [("하", "XSA")], b.cand))
-                else:
+                if m and m[-1][1] == "VA":       # みたい → 같다 (이미 형용사 어간)
+                    new.append(Base(m, b.cand))
+                else:                            # 静か → 조용 + 하다
                     new.append(Base(m + [("하", "XSA")], b.cand))
             elif kind == "potential":
                 new.append(Base(m + [("하", "XSV")], b.cand, verb=True))
@@ -536,6 +536,30 @@ class JaToKo:
         return False
 
     @staticmethod
+    def _merge_compound_particles(words: list[W]) -> list[W]:
+        """に+つい+て → 합성 조사 'について' (→ 에 대해서). 긴 패턴부터 맞춘다."""
+        out: list[W] = []
+        i = 0
+        pats = sorted(G.JA_COMPOUND, key=len, reverse=True)
+        while i < len(words):
+            hit = None
+            if words[i].pos1 == "助詞":
+                for pat in pats:
+                    seg = words[i:i + len(pat)]
+                    if len(seg) == len(pat) and tuple(w.surface for w in seg) == pat:
+                        hit = pat
+                        break
+            if hit:
+                name = G.JA_COMPOUND[hit][0]
+                out.append(W(name, "助詞", "複合助詞", "", "", name, name, "", words[i].start,
+                             words[i + len(hit) - 1].end, "和", ""))
+                i += len(hit)
+                continue
+            out.append(words[i])
+            i += 1
+        return out
+
+    @staticmethod
     def _merge_neg_copula(words: list[W]) -> list[W]:
         """명사 + で/じゃ + (は) + ある/ない → 합성 토큰 'ではない' (→ 이/가 아니다)."""
         out: list[W] = []
@@ -566,6 +590,8 @@ class JaToKo:
         return changed
 
     def _particle(self, w: W) -> list[list[tuple[str, str]]]:
+        if w.pos2 == "複合助詞":
+            return next([list(m) for m in v] for _, (name, v) in G.JA_COMPOUND.items() if name == w.surface)
         key = f"{w.surface}/{w.pos2}"
         if key in G.JA_PARTICLE:
             return [[m] for m in G.JA_PARTICLE[key]]

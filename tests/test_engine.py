@@ -135,3 +135,19 @@ def test_aidict_reload(tmp_path, monkeypatch):
     p.write_text("ko\tko_pos\tja\tja_pos\thanja\tnote\tjmdict_id\n가나\tNNG\t\tn\t\t미완성\t\n", encoding="utf-8")
     os.utime(p)
     assert len(aidict.lookup_ko("가나", "NNG")) == 1     # 새 파일 반영, 일본어 빈 줄은 무시
+
+
+# ── 복합 조사 · 구어 어휘 (youtube.tsv) ─────────────────────
+@pytest.mark.parametrize("src,out", [
+    ("政治について話しましょう。", "정치에 대해서 말합시다."),
+    ("人によって違う。", "사람에 의해 다르다."),
+    ("教師として働いています。", "교사로서 일하고 있습니다."),
+    ("政府に対して怒っている。", "정부에 대해 화내고 있다."),
+])
+def test_ja_compound_particles(tr, src, out):
+    assert tr.translate(src, "ja2ko").text == out
+
+
+def test_colloquial_vocab(tr):
+    assert tr.translate("굉장히 재밌다.", "ko2ja").text == "すごく面白い。"
+    assert tr.translate("やっぱりすごい。", "ja2ko").text == "역시 엄청나다."

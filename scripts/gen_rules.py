@@ -44,6 +44,16 @@ def jamo(s: str) -> str:
     return s.replace("ᆸ", "ㅂ").replace("ᆫ", "ㄴ").replace("ᆯ", "ㄹ").replace("ᆷ", "ㅁ").replace("ᆻ", "ㅆ")
 
 
+def _ko_join(morphs) -> str:
+    from kojalit.ja2ko import JaToKo
+    from kojalit.translator import Translator
+
+    global _JK
+    if "_JK" not in globals():
+        _JK = JaToKo(None, Translator().kiwi)
+    return _JK.join(list(morphs))
+
+
 def table(head: list[str], rows: list[list[str]]) -> str:
     out = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for r in rows:
@@ -277,6 +287,12 @@ def main() -> None:
 {table(["조사", "종류", "한국어"], ja_part)}
 
 - `の`(준체 조사) → `-는 것`.
+
+### 3-1-1. 복합 조사
+
+여러 형태소로 분석되는 조사(に + 付く + て 등)는 한 덩어리로 묶어 옮긴다.
+
+{table(["일본어", "형태소 열", "한국어"], [[name, " + ".join(pat), " / ".join(_ko_join(alt) for alt in alts)] for pat, (name, alts) in G.JA_COMPOUND.items()])}
 - 이형태(이/가, 을/를, 은/는, 와/과, 으로/로)는 Kiwi 가 앞말 받침에 맞춰 고른다.
 
 ### 3-2. 접속 조사 → 연결 어미
