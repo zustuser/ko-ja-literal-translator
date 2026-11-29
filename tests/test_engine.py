@@ -151,3 +151,29 @@ def test_ja_compound_particles(tr, src, out):
 def test_colloquial_vocab(tr):
     assert tr.translate("굉장히 재밌다.", "ko2ja").text == "すごく面白い。"
     assert tr.translate("やっぱりすごい。", "ja2ko").text == "역시 엄청나다."
+
+
+# ── 한국어기초사전 (data/krdict.sqlite 가 있을 때만) ─────────────
+from kojalit import krdict  # noqa: E402
+
+needs_kr = pytest.mark.skipif(not krdict.available(), reason="scripts/build_krdict.py 를 먼저 실행")
+
+
+@needs_kr
+@pytest.mark.parametrize("src,word,first", [
+    ("시위가 벌어졌습니다.", "시위", "示威"),        # 侍衛 아님 — 기초사전 원어 한자
+    ("공교육 개선을 촉구했다.", "개선", "改善"),     # 改選 아님
+    ("전에도 몇 번 했다.", "전", "前"),              # 銭 아님
+    ("이번 주제", "이번", "今度"),                    # 二番 아님 — 한자 원어 없는 말은 뜻으로
+])
+def test_krdict_hanja_ranking(tr, src, word, first):
+    assert cands(tr.translate(src, "ko2ja"), word)[0] == first
+
+
+@needs_kr
+def test_krdict_meaning_candidates(tr):
+    r = tr.translate("저는 학교에서 공부했습니다.", "ko2ja")
+    assert "学習しました" in cands(r, "공부했습니다")        # 기초사전 대역어
+    r = tr.translate("部屋を掃除した。", "ja2ko")
+    assert r.text == "방을 소제했다."
+    assert "청소했다" in cands(r, "掃除した")

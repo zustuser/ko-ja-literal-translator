@@ -21,6 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "scripts"))
 
 from kojalit.paths import DATA, HANJA_TSV, JMDICT_DB, KYUJI_TSV, RAW  # noqa: E402
 
@@ -176,11 +177,16 @@ def build_jmdict(force: bool) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--force", action="store_true", help="이미 있어도 다시 빌드")
+    ap.add_argument("--no-krdict", action="store_true", help="한국어기초사전 색인을 만들지 않음")
     args = ap.parse_args()
     DATA.mkdir(exist_ok=True)
     RAW.mkdir(exist_ok=True)
     build_hanja(args.force)
     build_jmdict(args.force)
+    if not args.no_krdict:  # JMdict 색인이 있어야 일본어 대역어를 확인할 수 있으므로 마지막에
+        import build_krdict
+
+        build_krdict.build(args.force)
 
 
 if __name__ == "__main__":

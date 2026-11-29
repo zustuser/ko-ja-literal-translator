@@ -13,3 +13,4 @@ data/*.tmp
 
 # Claude Code worktrees
 .claude/
+data/krdict.sqlite

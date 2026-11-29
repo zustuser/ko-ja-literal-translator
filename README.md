@@ -36,6 +36,9 @@ python scripts/build_data.py       # JMdict·Unihan 을 받아 색인 생성 (�
 `build_data.py`가 하는 일:
 - `data/raw/`에 받는 것: [jmdict-simplified](https://github.com/scriptin/jmdict-simplified) 최신 릴리스(약 11MB), Unicode `Unihan.zip`(약 8MB)
 - 만드는 것: `data/jmdict.sqlite`(약 64MB). JMdict 항목, 표기 색인, 한글음 → 한자어 역색인이 들어 있습니다.
+- 한국어기초사전(국립국어원) 전체 JSON(약 84MB, 로그인 불필요)도 받아 `data/krdict.sqlite`를 만듭니다.
+  표제어 48,827개의 **원어 한자**(30,072개)와 뜻별 **일본어 대역어**(JMdict로 확인된 79,842개)가 들어 있습니다.
+  건너뛰려면 `--no-krdict`, 따로 만들려면 `python scripts/build_krdict.py`를 씁니다.
 - 다시 만들려면 `--force`를 붙입니다.
 
 ## 사용법
@@ -200,6 +203,7 @@ python scripts/build_ai_dict.py generate --text 내문장들.txt --limit 200
 | `data/ai_dict/*.tsv` | CC BY-SA 4.0 | AI가 생성한 비공식 데이터. JMdict 항목에 연결된 파생 데이터이므로 JMdict과 같은 조건 |
 | [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html) (EDRDG) | CC BY-SA 4.0 | 일본어 사전. 저장소에 포함하지 않고 `build_data.py`가 내려받음 |
 | [jmdict-simplified](https://github.com/scriptin/jmdict-simplified) | CC BY-SA 4.0 (데이터) | JMdict의 JSON 변환본 |
+| [한국어기초사전](https://krdict.korean.go.kr) (국립국어원) | CC BY-SA 2.0 KR | 원어 한자·일본어 대역어. 저장소에 포함하지 않고 `build_krdict.py`가 내려받음. 번역 후보에 `기초사전`으로 표시 |
 | [Unicode Unihan](https://www.unicode.org/charts/unihan.html) | Unicode License v3 | 한자 → 한국 한자음(`kHangul`), 신자체/구자체 변이 |
 | [Kiwi (kiwipiepy)](https://github.com/bab2min/kiwipiepy) | LGPL-3.0 | 한국어 형태소 분석과 생성(`join`) |
 | [fugashi](https://github.com/polm/fugashi) | MIT | MeCab 파이썬 래퍼 |

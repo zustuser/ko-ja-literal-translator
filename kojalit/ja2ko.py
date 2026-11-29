@@ -11,7 +11,7 @@ import itertools
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-from . import aidict, grammar as G, hanja
+from . import aidict, grammar as G, hanja, krdict
 from .result import Candidate, Phrase
 
 SP = G.SP
@@ -168,13 +168,21 @@ class JaToKo:
         ai_b = [Base([(e.ko_stem, e.ko_pos if not e.ko_pos.startswith("V") else "NNG")],
                      Candidate(e.ko, "ai", lemma=w.base, note=e.note, hanja=e.hanja))
                 for e in ai if not e.ko_pos.startswith("V")]
+        # 한국어기초사전: 이 일본어를 대역어로 갖는 한국어 체언 (等級 순)
+        kr = [x for key in dict.fromkeys([w.base, w.lemma.split("-")[0], w.surface]) for x in krdict.reverse(key)]
+        kr_b = [Base([(x.stem, x.pos)], Candidate(x.lemma, "krdict", lemma=w.base, note=x.note,
+                                                  hanja=",".join(x.hanja)))
+                for x in kr if not x.pos.startswith("V")]
+        shin = hanja.to_shinjitai(w.surface)
         known, unknown = [], []
         if hanja.is_all_kanji(w.surface):
             for r in hanja.word_readings(w.surface, limit=6):
-                k = self.known_ko(r) or any(e.ko == r for e in ai)
+                in_kr = any(shin in x.hanja for x in krdict.lookup(r, "NNG"))   # 기초사전 원어로 확인
+                k = in_kr or self.known_ko(r) or any(e.ko == r for e in ai)
                 b = Base([(r, "NNG")], Candidate(r, "hanja", lemma=w.surface, reading=w.kana, hanja=w.surface,
                                                   note="같은 한자어" if k else "한자음 직역 (한국어 사전 미확인)"))
                 (known if k else unknown).append(b)
+        ai_b = ai_b + kr_b
         native = w.goshu in ("和", "外", "混") or len(w.surface) == 1
         if self.mode == "meaning" or (native and ai_b):
             order = ai_b + known + unknown   # 훈독 고유어(私, 部屋 …)는 뜻 먼저
@@ -203,6 +211,11 @@ class JaToKo:
                     tag = "VV" if e.ko_pos == "VV" else "VA"
                     out.append(Base([(e.ko_stem, tag)], Candidate(e.ko, "ai", lemma=w.base, note=e.note),
                                     verb=(tag == "VV")))
+        for key in keys:
+            for x in krdict.reverse(key):
+                if x.pos in ("VV", "VA"):
+                    out.append(Base([(x.stem, x.pos)], Candidate(x.lemma, "krdict", lemma=w.base, note=x.note),
+                                    verb=(x.pos == "VV")))
         if not out:
             out.append(Base([(f"〔{w.base}〕", "NNG"), ("하", "XSV")],
                             Candidate(f"〔{w.base}〕하다", "keep", lemma=w.base, note="사전에 없는 용언"), verb=True))
@@ -392,6 +405,9 @@ class JaToKo:
             ai_v = [Base([(e.ko_stem, "VV")], Candidate(e.ko, "ai", lemma=seg.word.base + "する", note=e.note),
                          verb=True)
                     for e in aidict.lookup_ja(seg.word.base) if e.ko_pos == "VV"]
+            ai_v += [Base([(x.stem, "VV")], Candidate(x.lemma, "krdict", lemma=seg.word.base + "する", note=x.note),
+                          verb=True)
+                     for x in krdict.reverse(seg.word.base) if x.pos == "VV"]
             # 순위: (한자어이고 직역 모드면) 한국어에 있는 같은 한자어 → AI 용언 → 나머지
             known = [b for b in new if b.cand.source == "hanja" and b.cand.note == "같은 한자어"]
             rest = [b for b in new if b not in known]

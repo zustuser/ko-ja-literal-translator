@@ -56,7 +56,7 @@ textarea { width: 100%; min-height: 150px; border: 0; outline: none; resize: ver
 .menu .t { font-size: 18px; }
 .menu .m { font-size: 12px; color: var(--muted); display: block; margin-top: 2px; }
 .tag { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid currentColor; margin-left: 6px; vertical-align: middle; }
-.tag.hanja, .tag.hanja-raw { color: var(--hanja); } .tag.ai { color: var(--ai); } .tag.grammar { color: var(--gram); }
+.tag.hanja, .tag.hanja-raw { color: var(--hanja); } .tag.ai, .tag.krdict { color: var(--ai); } .tag.grammar { color: var(--gram); }
 .tag.keep, .tag.translit { color: var(--keep); }
 .tools { position: absolute; right: 10px; top: 8px; display: flex; gap: 6px; }
 .icon-btn { border: 1px solid var(--line); background: var(--panel); color: var(--muted); border-radius: 7px; padding: 3px 9px; font: inherit; font-size: 13px; cursor: pointer; }
@@ -112,6 +112,7 @@ footer a { color: inherit; }
   <div class="legend">
     <span><span class="tag hanja">한자</span> 같은 한자어원 (JMdict)</span>
     <span><span class="tag ai">AI</span> AI 비공식 한일 사전</span>
+    <span><span class="tag krdict">기초사전</span> 한국어기초사전 일본어 대역어</span>
     <span><span class="tag grammar">문법</span> 조사·어미 대응</span>
     <span><span class="tag keep">원문</span> 사전에 없음/음역</span>
     <span>점선 밑줄 = 후보가 여러 개 (눌러서 선택)</span>
@@ -125,7 +126,7 @@ footer a { color: inherit; }
 <script>
 const $ = (s) => document.querySelector(s);
 const state = { dir: "auto", mode: "literal", result: null, picks: [] };
-const SRC_LABEL = { hanja: "한자", "hanja-raw": "한자", ai: "AI", grammar: "문법", keep: "원문", translit: "음역" };
+const SRC_LABEL = { hanja: "한자", "hanja-raw": "한자", ai: "AI", krdict: "기초사전", grammar: "문법", keep: "원문", translit: "음역" };
 const EXAMPLES = [
   "사기를 당했어요.", "말이 빨리 달린다.", "내일 친구와 같이 영화를 봅시다.", "읽기 쉬운 책",
   "私は日本語を勉強しています。", "食べすぎた。", "この本は高すぎます。", "静かな部屋で本を読んだ。",
@@ -298,7 +299,7 @@ $("#copy").onclick = async () => {
 };
 
 fetch("/api/info").then((r) => r.json()).then((i) => {
-  $("#foot").textContent = `kojalit ${i.version} · JMdict ${i.jmdict_date || "?"} (EDRDG, CC BY-SA 4.0) · AI 비공식 한일 사전 ${i.ai_dict_entries}항목 · Unicode Unihan · Kiwi · MeCab/UniDic`;
+  $("#foot").textContent = `kojalit ${i.version} · JMdict ${i.jmdict_date || "?"} (EDRDG, CC BY-SA 4.0) · AI 비공식 한일 사전 ${i.ai_dict_entries}항목 · ${i.krdict ? "한국어기초사전 " + i.krdict + " (국립국어원, CC BY-SA 2.0 KR) · " : ""}Unicode Unihan · Kiwi · MeCab/UniDic`;
 }).catch(() => {});
 run();
 </script>
