@@ -115,6 +115,7 @@ r.to_dict()                         # 웹 API 와 같은 JSON 구조
 파일 구성:
 - `core.tsv`: 고유어, 대명사, 의존명사, 부사, 동사·형용사, 한자가 같지만 뜻이 다른 말
 - `sino.tsv`: 자주 쓰는 한자어와 외래어
+- `basic.tsv`: 일상 기본어 보충 (신체·음식·동사·형용사·부사)
 - `generated.tsv`: 아래 `generate` 명령이 추가하는 파일
 
 ```bash
@@ -124,6 +125,54 @@ python scripts/build_ai_dict.py generate --words words.txt --limit 100
 ```
 
 `generate`는 Claude API(`claude-opus-5-5`, 구조화 출력)를 씁니다. 결과는 JMdict에 실제로 있는 표제어만 받아들입니다. 사용하려면 `ANTHROPIC_API_KEY`나 `ant auth login` 자격 증명이 필요하고, 호출 비용이 듭니다. 생성된 항목은 사람이 검토한 뒤 `core.tsv`/`sino.tsv`로 옮기는 것을 권장합니다.
+
+## 기본 단어 보충하기
+
+번역 결과에 `〔고프〕する`처럼 `〔 〕`가 남거나, 가나 음역·엉뚱한 한자음(お腹 → 오나카, 窓 → 창)이 나오면 그 단어가 사전에 없다는 뜻입니다. 보충 순서는 이렇습니다.
+
+**1. 빠진 단어 찾기** (API 불필요)
+
+```bash
+python scripts/build_ai_dict.py missing "배가 고프네." "喉が渇いた。"
+python scripts/build_ai_dict.py missing --text 내문장들.txt          # 한·일 섞여 있어도 됨
+python scripts/build_ai_dict.py missing --text 내문장들.txt --append # user.tsv 에 빈 양식으로 추가
+```
+
+한자어처럼 한자음으로 처리되는 말은 빼고, 실제로 빈 단어만 빈도순으로 보여 줍니다.
+
+**2. `data/ai_dict/user.tsv`(또는 아무 이름의 `.tsv`)에 한 줄씩 채우기** (탭으로 구분)
+
+```
+ko	ko_pos	ja	ja_pos	hanja	note	jmdict_id
+고프다	VA	空く	v5k		배가 고프다	
+목	NNG	首	n		신체	
+목	NNG	喉	n		목구멍	
+차리다	VV	用意	vs		밥을 차리다	
+창문	NNG	窓	n	窓門	창문	
+```
+
+- 용언은 `-다` 기본형으로 씁니다. `ko_pos`는 Kiwi 품사입니다(NNG 명사, VV 동사, VA 형용사, MAG 부사, NP 대명사, NNB 의존명사).
+- `ja_pos`는 JMdict 품사입니다(n, v1, v5k/v5r/v5u…, adj-i, adj-na, adv, `vs`=명사+する).
+- 뜻이 여럿이면 줄을 여러 개 씁니다. 그러면 동음이의어 후보로 나오고, `note`가 후보 옆에 표시됩니다.
+- 한자어는 `hanja`에 한국식 한자를 적으면, 같은 음의 한자어 가운데 그 한자가 먼저 나옵니다.
+- 한 줄이 양방향에 모두 쓰입니다(목 → 首/喉, 喉 → 목).
+- 일본어 칸이 빈 줄은 무시되므로 `--append`로 만든 양식을 천천히 채워도 됩니다.
+- 파일을 저장하면 실행 중인 웹 서버에도 바로 반영됩니다(재시작 불필요).
+
+**3. 검증**
+
+```bash
+python scripts/build_ai_dict.py validate   # 일본어가 JMdict 표제어인지 확인하고 jmdict_id 채우기
+python -m pytest                           # 회귀 테스트
+```
+
+**많이 넣고 싶을 때 (Claude API)**
+
+```bash
+python scripts/build_ai_dict.py generate --text 내문장들.txt --limit 200
+```
+
+사전에 없는 한국어 단어를 골라 Claude에게 일본어 대응어를 묻고, JMdict에 있는 표제어만 `generated.tsv`에 넣습니다. API 키가 필요하고 호출 비용이 듭니다. 결과는 한 번 훑어보는 것을 권장합니다.
 
 ## 규칙 바꾸기
 

@@ -68,6 +68,13 @@ def _cls_for_exp(ja: str, pos: str) -> str:
     return c
 
 
+def ai_jword(ja: str, pos: str) -> JWord:
+    """AI 사전 용언 항목 → JWord. 'vs'(명사+する) 항목은 する를 붙인다 (用意 → 用意する)."""
+    if pos in ("vs", "vs-c") and not ja.endswith("する"):
+        return JWord(ja + "する", "vs-i")
+    return JWord(ja, _cls_for_exp(ja, pos))
+
+
 class KoToJa:
     def __init__(self, kiwi, mode: str = "literal", max_cands: int = 5):
         self.kiwi = kiwi
@@ -132,7 +139,7 @@ class KoToJa:
     def verb_bases(self, stem: str, tag: str) -> list[tuple[JWord, Candidate]]:
         out = []
         for e in aidict.lookup_ko(stem, tag):
-            out.append((JWord(e.ja, _cls_for_exp(e.ja, e.ja_pos)),
+            out.append((ai_jword(e.ja, e.ja_pos),
                         Candidate(e.ja, "ai", lemma=e.ja, note=e.note, hanja=e.hanja)))
         if not out and stem.endswith("하") and len(stem) > 1:
             for n in self.noun_cands(stem[:-1], "NNG", "XSV"):
@@ -384,7 +391,7 @@ class KoToJa:
         whole: list[tuple[JWord, Candidate]] = []
         if t.tag in ("XSV", "XSA"):
             for e in aidict.lookup_ko(noun.form + t.form, "VV"):
-                whole.append((JWord(e.ja, _cls_for_exp(e.ja, e.ja_pos)),
+                whole.append((ai_jword(e.ja, e.ja_pos),
                               Candidate(e.ja, "ai", lemma=e.ja, note=e.note, hanja=e.hanja)))
         for n in noun.nouns or []:
             if n.cand.source == "keep" and whole:

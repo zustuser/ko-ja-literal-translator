@@ -327,6 +327,11 @@ class JaToKo:
             if cur is not None and cur.pred is not None and not cur.pred.ec and p1 in ("名詞", "代名詞") \
                     and cur.pred.last_cform.startswith("連体形") and cur.pred.mood == "decl":
                 cur.pred.attr = True
+            # 형용사 연용형이 뒤 술어를 꾸밈: 早く寝た → 빠르게 잤다
+            if cur is not None and cur.pred is not None and cur.word is not None and cur.word.pos1 == "形容詞" \
+                    and cur.pred.last_cform == "連用形-一般" and not cur.pred.ec and not cur.pred.neg \
+                    and not cur.pred.ops and p1 in ("動詞", "形容詞", "副詞", "形状詞"):
+                cur.pred.ec = ["게"]
             flush()
             if p1 in ("名詞", "代名詞", "形状詞", "接頭辞", "接尾辞"):
                 bases = self.noun_bases(w)
@@ -382,6 +387,19 @@ class JaToKo:
                 new.append(Base(m + [("하", "XSV")], b.cand, verb=True))
             else:
                 new.append(Base(m + [("이", "VCP")], b.cand))
+        if kind == "XSV" and seg.word is not None:
+            # 怪我する → 다치다, 用意する → 차리다 (AI 사전의 용언 대응어)
+            ai_v = [Base([(e.ko_stem, "VV")], Candidate(e.ko, "ai", lemma=seg.word.base + "する", note=e.note),
+                         verb=True)
+                    for e in aidict.lookup_ja(seg.word.base) if e.ko_pos == "VV"]
+            # 순위: (한자어이고 직역 모드면) 한국어에 있는 같은 한자어 → AI 용언 → 나머지
+            known = [b for b in new if b.cand.source == "hanja" and b.cand.note == "같은 한자어"]
+            rest = [b for b in new if b not in known]
+            if seg.word.goshu == "漢" and self.mode == "literal":
+                new = known + ai_v + rest
+            else:
+                new = ai_v + known + rest
+            new = new[: self.max]
         seg.bases = new
         seg.is_noun = False
         seg.pred = Pred()

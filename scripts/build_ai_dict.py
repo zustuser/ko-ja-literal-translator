@@ -28,6 +28,7 @@ from kojalit.paths import AI_DICT_DIR  # noqa: E402
 
 MODEL = "claude-opus-5-5"
 GENERATED = AI_DICT_DIR / "generated.tsv"
+USER = AI_DICT_DIR / "user.tsv"
 CONTENT_TAGS = {"NNG", "NNP", "NNB", "NP", "VV", "VA", "MAG", "MAJ", "MM", "IC", "XR"}
 
 SYSTEM = """You build an unofficial Korean→Japanese lexicon that is keyed to JMdict.
@@ -70,7 +71,10 @@ def cmd_validate(_args) -> int:
     for p in sorted(AI_DICT_DIR.glob("*.tsv")):
         rows = _rows(p)
         for r in rows:
-            if not r.get("ko") or r["ko"].startswith("#"):
+            if not r.get("ko") and not r.get("ja") or (r.get("ko") or "").startswith("#"):
+                continue
+            if not r.get("ja") or not r.get("ko"):
+                print(f"  [미완성] {p.name}: {r.get('ko') or '?'} → {r.get('ja') or '?'}")
                 continue
             e = match_jmdict(r["ja"], r["ja_pos"])
             if e is None:
@@ -109,6 +113,34 @@ def _candidate_words(args) -> list[tuple[str, str]]:
                 words[(t.form, tag)] = words.get((t.form, tag), 0) + 1
     todo = [(w, t) for (w, t), _ in sorted(words.items(), key=lambda kv: -kv[1]) if (w, t) not in known]
     return todo[: args.limit]
+
+
+def cmd_missing(args) -> int:
+    from kojalit import gaps
+    from kojalit.translator import Translator, detect_direction
+
+    text = Path(args.text).read_text(encoding="utf-8") if args.text else "\n".join(args.sentence)
+    tr = Translator()
+    ko = "\n".join(l for l in text.splitlines() if detect_direction(l) == "ko2ja")
+    ja = "\n".join(l for l in text.splitlines() if detect_direction(l) == "ja2ko")
+    rows = gaps.missing_ko(ko, tr.kiwi) + gaps.missing_ja(ja, tr.tagger)
+    if not rows:
+        print("빈틈 없음: 모든 단어가 AI 사전 또는 한자음으로 처리됩니다.")
+        return 0
+    print(f"사전에 없는 단어 {len(rows)}개 (빈도순):")
+    for r in rows:
+        word = r["ko"] or r["ja"]
+        pos = r["ko_pos"] or r["ja_pos"]
+        print(f"  {r['_count']:>3}×  {word} ({pos}) — {r['_why']}")
+    if args.append:
+        existing = _rows(USER) if USER.exists() else []
+        have = {(r.get("ko"), r.get("ja")) for r in existing}
+        new = [r for r in rows if (r["ko"], r["ja"]) not in have]
+        _write(USER, existing + new)
+        print(f"\n{USER.relative_to(ROOT)} 에 {len(new)}줄 추가했습니다. 빈 칸(ja 또는 ko, 품사)을 채우면 바로 반영됩니다.")
+    else:
+        print("\n--append 를 붙이면 data/ai_dict/user.tsv 에 채워 넣을 양식으로 추가합니다.")
+    return 0
 
 
 def cmd_generate(args) -> int:
@@ -167,6 +199,10 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("validate", help="JMdict 대조 + jmdict_id 채우기")
+    m = sub.add_parser("missing", help="문장/파일에서 사전에 없는 단어 찾기 (API 불필요)")
+    m.add_argument("sentence", nargs="*", help="문장 (여러 개 가능)")
+    m.add_argument("--text", help="한국어·일본어 텍스트 파일 (UTF-8)")
+    m.add_argument("--append", action="store_true", help="data/ai_dict/user.tsv 에 빈 양식으로 추가")
     g = sub.add_parser("generate", help="Claude 로 새 항목 생성")
     g.add_argument("--text", help="한국어 말뭉치 파일 (UTF-8)")
     g.add_argument("--words", help="한 줄에 한 단어씩 적은 파일")
@@ -175,7 +211,9 @@ def main() -> int:
     args = ap.parse_args()
     if args.cmd == "generate" and not (args.text or args.words):
         ap.error("--text 또는 --words 가 필요합니다")
-    return {"validate": cmd_validate, "generate": cmd_generate}[args.cmd](args)
+    if args.cmd == "missing" and not (args.text or args.sentence):
+        ap.error("문장 또는 --text 가 필요합니다")
+    return {"validate": cmd_validate, "generate": cmd_generate, "missing": cmd_missing}[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -99,3 +99,39 @@ def test_ja2ko_literal_hanja(tr):
 def test_detect():
     assert detect_direction("안녕하세요") == "ko2ja"
     assert detect_direction("こんにちは") == "ja2ko"
+
+
+# ── 기본어 보충 (basic.tsv) · 사전 도구 ───────────────────
+@pytest.mark.parametrize("src,out", [
+    ("배가 고프네", "お腹が空くなあ"),
+    ("엄마가 밥을 차려 주셨다.", "ママがご飯を用意してくれた。"),   # vs 항목 → 用意する
+    ("お腹が空いた。", "배가 고팠다."),
+    ("足を怪我した。", "발을 다쳤다."),                             # 명사+する → AI 용언
+    ("眠くて早く寝た。", "졸려서 빠르게 잤다."),                    # 형용사 연용형 → -게
+])
+def test_basic_vocab(tr, src, out):
+    assert tr.translate(src).text == out
+
+
+def test_missing_finds_gaps(tr):
+    from kojalit import gaps
+
+    ko = gaps.missing_ko("밥을 먹었다. 쀍쀍하다가 휑뎅그렁했다.", tr.kiwi)
+    assert all(r["ko"] != "먹다" for r in ko)          # 사전에 있는 말은 보고하지 않음
+    ja = gaps.missing_ja("学校に行く。", tr.tagger)
+    assert ja == []                                      # 한자어·사전 단어만 있음
+
+
+def test_aidict_reload(tmp_path, monkeypatch):
+    from kojalit import aidict
+
+    monkeypatch.setattr(aidict, "AI_DICT_DIR", tmp_path)
+    (tmp_path / "a.tsv").write_text("ko\tko_pos\tja\tja_pos\thanja\tnote\tjmdict_id\n가나\tNNG\t仮名\tn\t\t\t\n",
+                                    encoding="utf-8")
+    assert [e.ja for e in aidict.lookup_ko("가나", "NNG")] == ["仮名"]
+    import os, time
+    time.sleep(0.01)
+    p = tmp_path / "b.tsv"
+    p.write_text("ko\tko_pos\tja\tja_pos\thanja\tnote\tjmdict_id\n가나\tNNG\t\tn\t\t미완성\t\n", encoding="utf-8")
+    os.utime(p)
+    assert len(aidict.lookup_ko("가나", "NNG")) == 1     # 새 파일 반영, 일본어 빈 줄은 무시

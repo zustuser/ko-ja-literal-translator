@@ -39,14 +39,23 @@ class AIEntry:
         return self.ko
 
 
-@lru_cache(maxsize=1)
+def _signature() -> tuple:
+    """사전 파일 목록과 수정 시각 — 바뀌면 다시 읽는다 (웹 서버 재시작 불필요)."""
+    return tuple((p.name, p.stat().st_mtime_ns) for p in sorted(AI_DICT_DIR.glob("*.tsv")))
+
+
 def entries() -> tuple[AIEntry, ...]:
+    return _load(_signature())
+
+
+@lru_cache(maxsize=2)
+def _load(sig: tuple) -> tuple[AIEntry, ...]:
     out: list[AIEntry] = []
     for p in sorted(AI_DICT_DIR.glob("*.tsv")):
-        with p.open(encoding="utf-8", newline="") as f:
+        with p.open(encoding="utf-8-sig", newline="") as f:
             for row in csv.DictReader(f, delimiter="\t"):
-                if not row.get("ko") or row["ko"].startswith("#"):
-                    continue
+                if not row.get("ko") or row["ko"].startswith("#") or not (row.get("ja") or "").strip():
+                    continue  # 주석 줄, 아직 일본어를 채우지 않은 줄은 건너뜀
                 out.append(AIEntry(**{k: (row.get(k) or "").strip() for k in FIELDS}))
     return tuple(out)
 
@@ -60,18 +69,26 @@ def _pos_group(pos: str) -> str:
     return pos
 
 
-@lru_cache(maxsize=1)
 def _ko_index() -> dict[tuple[str, str], list[AIEntry]]:
+    return _ko_index_for(entries())
+
+
+def _ja_index() -> dict[str, list[AIEntry]]:
+    return _ja_index_for(entries())
+
+
+@lru_cache(maxsize=2)
+def _ko_index_for(ents: tuple[AIEntry, ...]) -> dict[tuple[str, str], list[AIEntry]]:
     idx: dict[tuple[str, str], list[AIEntry]] = {}
-    for e in entries():
+    for e in ents:
         idx.setdefault((e.ko_stem, _pos_group(e.ko_pos)), []).append(e)
     return idx
 
 
-@lru_cache(maxsize=1)
-def _ja_index() -> dict[str, list[AIEntry]]:
+@lru_cache(maxsize=2)
+def _ja_index_for(ents: tuple[AIEntry, ...]) -> dict[str, list[AIEntry]]:
     idx: dict[str, list[AIEntry]] = {}
-    for e in entries():
+    for e in ents:
         idx.setdefault(e.ja, []).append(e)
     return idx
 
