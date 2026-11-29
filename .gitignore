@@ -10,3 +10,7 @@ dist/
 data/raw/
 data/jmdict.sqlite
 data/*.tmp
+
+# Claude Code worktrees
+.claude/
+data/krdict.sqlite

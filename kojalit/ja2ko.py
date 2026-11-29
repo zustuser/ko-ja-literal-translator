@@ -11,7 +11,7 @@ import itertools
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-from . import aidict, grammar as G, hanja
+from . import aidict, grammar as G, hanja, krdict
 from .result import Candidate, Phrase
 
 SP = G.SP
@@ -168,13 +168,21 @@ class JaToKo:
         ai_b = [Base([(e.ko_stem, e.ko_pos if not e.ko_pos.startswith("V") else "NNG")],
                      Candidate(e.ko, "ai", lemma=w.base, note=e.note, hanja=e.hanja))
                 for e in ai if not e.ko_pos.startswith("V")]
+        # 한국어기초사전: 이 일본어를 대역어로 갖는 한국어 체언 (等級 순)
+        kr = [x for key in dict.fromkeys([w.base, w.lemma.split("-")[0], w.surface]) for x in krdict.reverse(key)]
+        kr_b = [Base([(x.stem, x.pos)], Candidate(x.lemma, "krdict", lemma=w.base, note=x.note,
+                                                  hanja=",".join(x.hanja)))
+                for x in kr if not x.pos.startswith("V")]
+        shin = hanja.to_shinjitai(w.surface)
         known, unknown = [], []
         if hanja.is_all_kanji(w.surface):
             for r in hanja.word_readings(w.surface, limit=6):
-                k = self.known_ko(r) or any(e.ko == r for e in ai)
+                in_kr = any(shin in x.hanja for x in krdict.lookup(r, "NNG"))   # 기초사전 원어로 확인
+                k = in_kr or self.known_ko(r) or any(e.ko == r for e in ai)
                 b = Base([(r, "NNG")], Candidate(r, "hanja", lemma=w.surface, reading=w.kana, hanja=w.surface,
                                                   note="같은 한자어" if k else "한자음 직역 (한국어 사전 미확인)"))
                 (known if k else unknown).append(b)
+        ai_b = ai_b + kr_b
         native = w.goshu in ("和", "外", "混") or len(w.surface) == 1
         if self.mode == "meaning" or (native and ai_b):
             order = ai_b + known + unknown   # 훈독 고유어(私, 部屋 …)는 뜻 먼저
@@ -203,6 +211,11 @@ class JaToKo:
                     tag = "VV" if e.ko_pos == "VV" else "VA"
                     out.append(Base([(e.ko_stem, tag)], Candidate(e.ko, "ai", lemma=w.base, note=e.note),
                                     verb=(tag == "VV")))
+        for key in keys:
+            for x in krdict.reverse(key):
+                if x.pos in ("VV", "VA"):
+                    out.append(Base([(x.stem, x.pos)], Candidate(x.lemma, "krdict", lemma=w.base, note=x.note),
+                                    verb=(x.pos == "VV")))
         if not out:
             out.append(Base([(f"〔{w.base}〕", "NNG"), ("하", "XSV")],
                             Candidate(f"〔{w.base}〕하다", "keep", lemma=w.base, note="사전에 없는 용언"), verb=True))
@@ -227,7 +240,7 @@ class JaToKo:
             words.append(W(m.surface, f.pos1, f.pos2 or "", f.cType or "", f.cForm or "",
                            f.lemma or m.surface, f.orthBase or m.surface, f.kana or "", s, e,
                            f.goshu or "", f.pos3 or ""))
-        words = self._merge_neg_copula(words)
+        words = self._merge_compound_particles(self._merge_neg_copula(words))
         segs: list[Seg] = []
         cur: Seg | None = None
 
@@ -327,11 +340,16 @@ class JaToKo:
             if cur is not None and cur.pred is not None and not cur.pred.ec and p1 in ("名詞", "代名詞") \
                     and cur.pred.last_cform.startswith("連体形") and cur.pred.mood == "decl":
                 cur.pred.attr = True
+            # 형용사 연용형이 뒤 술어를 꾸밈: 早く寝た → 빠르게 잤다
+            if cur is not None and cur.pred is not None and cur.word is not None and cur.word.pos1 == "形容詞" \
+                    and cur.pred.last_cform == "連用形-一般" and not cur.pred.ec and not cur.pred.neg \
+                    and not cur.pred.ops and p1 in ("動詞", "形容詞", "副詞", "形状詞"):
+                cur.pred.ec = ["게"]
             flush()
             if p1 in ("名詞", "代名詞", "形状詞", "接頭辞", "接尾辞"):
                 bases = self.noun_bases(w)
                 if p1 == "形状詞":
-                    va = [Base([(e.ko_stem[:-1] if e.ko_stem.endswith("하") else e.ko_stem, "XR")],
+                    va = [Base([(e.ko_stem[:-1], "XR")] if e.ko_stem.endswith("하") else [(e.ko_stem, "VA")],
                                 Candidate(e.ko, "ai", lemma=w.base, note=e.note))
                           for e in aidict.lookup_ja(w.base) if e.ko_pos == "VA"]
                     if va:
@@ -374,14 +392,30 @@ class JaToKo:
             if kind == "XSV":
                 new.append(Base(m + [("하", "XSV")], b.cand, verb=True))
             elif kind == "XSA":
-                if m and m[-1][1] == "XR":
-                    new.append(Base(m + [("하", "XSA")], b.cand))
-                else:
+                if m and m[-1][1] == "VA":       # みたい → 같다 (이미 형용사 어간)
+                    new.append(Base(m, b.cand))
+                else:                            # 静か → 조용 + 하다
                     new.append(Base(m + [("하", "XSA")], b.cand))
             elif kind == "potential":
                 new.append(Base(m + [("하", "XSV")], b.cand, verb=True))
             else:
                 new.append(Base(m + [("이", "VCP")], b.cand))
+        if kind == "XSV" and seg.word is not None:
+            # 怪我する → 다치다, 用意する → 차리다 (AI 사전의 용언 대응어)
+            ai_v = [Base([(e.ko_stem, "VV")], Candidate(e.ko, "ai", lemma=seg.word.base + "する", note=e.note),
+                         verb=True)
+                    for e in aidict.lookup_ja(seg.word.base) if e.ko_pos == "VV"]
+            ai_v += [Base([(x.stem, "VV")], Candidate(x.lemma, "krdict", lemma=seg.word.base + "する", note=x.note),
+                          verb=True)
+                     for x in krdict.reverse(seg.word.base) if x.pos == "VV"]
+            # 순위: (한자어이고 직역 모드면) 한국어에 있는 같은 한자어 → AI 용언 → 나머지
+            known = [b for b in new if b.cand.source == "hanja" and b.cand.note == "같은 한자어"]
+            rest = [b for b in new if b not in known]
+            if seg.word.goshu == "漢" and self.mode == "literal":
+                new = known + ai_v + rest
+            else:
+                new = ai_v + known + rest
+            new = new[: self.max]
         seg.bases = new
         seg.is_noun = False
         seg.pred = Pred()
@@ -518,6 +552,30 @@ class JaToKo:
         return False
 
     @staticmethod
+    def _merge_compound_particles(words: list[W]) -> list[W]:
+        """に+つい+て → 합성 조사 'について' (→ 에 대해서). 긴 패턴부터 맞춘다."""
+        out: list[W] = []
+        i = 0
+        pats = sorted(G.JA_COMPOUND, key=len, reverse=True)
+        while i < len(words):
+            hit = None
+            if words[i].pos1 == "助詞":
+                for pat in pats:
+                    seg = words[i:i + len(pat)]
+                    if len(seg) == len(pat) and tuple(w.surface for w in seg) == pat:
+                        hit = pat
+                        break
+            if hit:
+                name = G.JA_COMPOUND[hit][0]
+                out.append(W(name, "助詞", "複合助詞", "", "", name, name, "", words[i].start,
+                             words[i + len(hit) - 1].end, "和", ""))
+                i += len(hit)
+                continue
+            out.append(words[i])
+            i += 1
+        return out
+
+    @staticmethod
     def _merge_neg_copula(words: list[W]) -> list[W]:
         """명사 + で/じゃ + (は) + ある/ない → 합성 토큰 'ではない' (→ 이/가 아니다)."""
         out: list[W] = []
@@ -548,6 +606,8 @@ class JaToKo:
         return changed
 
     def _particle(self, w: W) -> list[list[tuple[str, str]]]:
+        if w.pos2 == "複合助詞":
+            return next([list(m) for m in v] for _, (name, v) in G.JA_COMPOUND.items() if name == w.surface)
         key = f"{w.surface}/{w.pos2}"
         if key in G.JA_PARTICLE:
             return [[m] for m in G.JA_PARTICLE[key]]

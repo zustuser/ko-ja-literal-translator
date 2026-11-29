@@ -9,7 +9,7 @@ from __future__ import annotations
 import itertools
 from dataclasses import dataclass, field
 
-from . import aidict, grammar as G, hanja, jmdict
+from . import aidict, grammar as G, hanja, jmdict, krdict
 from .jconj import JWord, derive, normalize_class, realize
 from .result import Candidate, Phrase
 
@@ -68,6 +68,13 @@ def _cls_for_exp(ja: str, pos: str) -> str:
     return c
 
 
+def ai_jword(ja: str, pos: str) -> JWord:
+    """AI 사전 용언 항목 → JWord. 'vs'(명사+する) 항목은 する를 붙인다 (用意 → 用意する)."""
+    if pos in ("vs", "vs-c") and not ja.endswith("する"):
+        return JWord(ja + "する", "vs-i")
+    return JWord(ja, _cls_for_exp(ja, pos))
+
+
 class KoToJa:
     def __init__(self, kiwi, mode: str = "literal", max_cands: int = 5):
         self.kiwi = kiwi
@@ -77,20 +84,33 @@ class KoToJa:
     # ───────────────────────────────────────── 후보 생성
     def noun_cands(self, form: str, tag: str, next_tag: str = "") -> list[NounCand]:
         ai = aidict.lookup_ko(form, tag)
-        ai_hanja = {hanja.to_shinjitai(e.hanja) for e in ai if e.hanja and hanja.is_all_kanji(e.hanja)}
+        kr = krdict.lookup(form, tag) if HANGUL(form) else ()
+        # 원어 한자 순서: AI 사전 → 한국어기초사전(등급·동형어 순)
+        hanja_order: list[str] = []
+        for h in [hanja.to_shinjitai(e.hanja) for e in ai if e.hanja and hanja.is_all_kanji(e.hanja)] + \
+                [h for s in kr for h in s.hanja]:
+            if h not in hanja_order:
+                hanja_order.append(h)
+        ai_hanja = set(hanja_order)
         ai_c = [
             NounCand(e.ja, [e.ja_pos], Candidate(e.ja, "ai", lemma=e.ja, note=e.note, hanja=e.hanja))
             for e in ai
         ]
-        native = bool(ai) and not any(e.hanja for e in ai)
+        kr_c = [NounCand(s.ja, list(s.ja_pos), Candidate(s.ja, "krdict", lemma=s.ja, note=s.note,
+                                                       hanja=",".join(s.hanja)))
+                for s in krdict.ja_words(form, tag)]
+        native = (bool(ai) and not any(e.hanja for e in ai)) or (not ai and bool(kr) and not ai_hanja)
         hj: list[NounCand] = []
-        lookup = HANGUL(form) and not (ai and tag in ("NP", "NR", "NNB", "MM"))
+        lookup = HANGUL(form) and not ((ai or kr_c) and tag in ("NP", "NR", "NNB", "MM"))
         if lookup:
-            ents = list(jmdict.by_hangul(form))
+            all_ents = list(jmdict.by_hangul(form))
+            ents = all_ents
             if len(form) == 1 or tag == "NNP":  # 한 글자 한자어·고유명사는 잡음이 많아 흔한 말만
                 ents = [e for e in ents if e.common and not e.uk][:3]
             if native:  # 고유어: 한 글자 동음 한자어만 최대 2개 덧붙인다 (배→倍, 눈→…)
                 ents = [e for e in ents if e.common and not e.uk][:2] if len(form) == 1 else []
+            # 사전이 짚은 원어 한자는 거르기와 상관없이 항상 넣는다
+            ents += [e for e in all_ents if e.form in ai_hanja and e not in ents]
 
             def score(e):
                 pos_ok = ((next_tag == "XSV" and e.is_suru) or (next_tag == "XSA" and e.is_na)
@@ -106,17 +126,16 @@ class KoToJa:
                     e.form, "hanja", lemma=e.form, reading=e.reading, gloss=e.gloss, hanja=e.form,
                     note="같은 한자어" + ("" if e.common else " (드묾)"))))
         raw = [NounCand(h, ["n"], Candidate(h, "hanja-raw", hanja=h, note="한국 한자어 그대로 (일본어 사전에 없음)"))
-               for h in sorted(ai_hanja) if h not in {n.text for n in hj}]
+               for h in hanja_order if h not in {n.text for n in hj}]
         if self.mode == "meaning":
-            order = ai_c + hj + raw
+            order = ai_c + kr_c + hj + raw
         elif native:
-            order = ai_c + hj          # 고유어: 뜻 먼저, 우연히 음이 같은 한자어는 뒤로
+            order = ai_c + kr_c + hj   # 고유어: 뜻 먼저, 우연히 음이 같은 한자어는 뒤로
         else:
-            # 한자어: 같은 한자어원(AI 사전이 짚은 한자 → 그 밖의 동음 한자어)이 먼저
-            ai_order = [hanja.to_shinjitai(e.hanja) for e in ai if e.hanja]
-            first = sorted((n for n in hj if n.text in ai_hanja), key=lambda n: ai_order.index(n.text))
+            # 한자어: 같은 한자어원(사전이 짚은 원어 한자 → 그 밖의 동음 한자어)이 먼저
+            first = sorted((n for n in hj if n.text in ai_hanja), key=lambda n: hanja_order.index(n.text))
             rest = [n for n in hj if n.text not in ai_hanja]
-            order = first + ai_c + raw + rest if ai_hanja else hj + ai_c
+            order = first + ai_c + kr_c + raw + rest if ai_hanja else hj + ai_c + kr_c
         out, seen = [], set()
         for n in order:
             if n.text not in seen:
@@ -129,11 +148,30 @@ class KoToJa:
                 out = [NounCand(f"〔{form}〕", ["n"], Candidate(f"〔{form}〕", "keep", note="사전에 없음"))]
         return out[: self.max]
 
+    @staticmethod
+    def kr_verbs(stem: str, tag: str, skip: set[str]) -> list[tuple[JWord, Candidate]]:
+        """한국어기초사전 일본어 대역어 중 용언으로 활용할 수 있는 것 (燃焼 → 燃焼する)."""
+        out = []
+        for s in krdict.ja_words(stem, tag):
+            pos = list(s.ja_pos)
+            cls = normalize_class(pos, s.ja)
+            if cls.startswith(("v1", "v5", "vk", "vs", "vz")) or cls in ("adj-i", "adj-ix", "adj-na"):
+                w = JWord(s.ja, cls)
+            elif "vs" in pos:
+                w = JWord(s.ja + "する", "vs-i")
+            else:
+                continue  # 부사·명사뿐인 대역어는 용언으로 쓰지 않는다
+            if w.text not in skip:
+                skip.add(w.text)
+                out.append((w, Candidate(s.ja, "krdict", lemma=s.ja, note=s.note, hanja=",".join(s.hanja))))
+        return out
+
     def verb_bases(self, stem: str, tag: str) -> list[tuple[JWord, Candidate]]:
         out = []
         for e in aidict.lookup_ko(stem, tag):
-            out.append((JWord(e.ja, _cls_for_exp(e.ja, e.ja_pos)),
+            out.append((ai_jword(e.ja, e.ja_pos),
                         Candidate(e.ja, "ai", lemma=e.ja, note=e.note, hanja=e.hanja)))
+        out += self.kr_verbs(stem, tag, {w.text for w, _ in out})
         if not out and stem.endswith("하") and len(stem) > 1:
             for n in self.noun_cands(stem[:-1], "NNG", "XSV"):
                 out.append((JWord(n.text + "する", "vs-i"), n.cand))
@@ -359,6 +397,8 @@ class KoToJa:
             if t.tag in ("MAG", "MAJ", "MM", "IC"):
                 ai = aidict.lookup_ko(t.form, t.tag)
                 cands = [Candidate(e.ja, "ai", lemma=e.ja, note=e.note, hanja=e.hanja) for e in ai]
+                cands += [Candidate(k.ja, "krdict", lemma=k.ja, note=k.note) for k in krdict.ja_words(t.form, t.tag)
+                          if k.ja not in {c.text for c in cands}]
                 if HANGUL(t.form) and t.tag in ("MAG", "IC"):
                     for n in self.noun_cands(t.form, "NNG"):
                         if n.cand.source != "keep" and n.text not in {c.text for c in cands}:
@@ -384,8 +424,9 @@ class KoToJa:
         whole: list[tuple[JWord, Candidate]] = []
         if t.tag in ("XSV", "XSA"):
             for e in aidict.lookup_ko(noun.form + t.form, "VV"):
-                whole.append((JWord(e.ja, _cls_for_exp(e.ja, e.ja_pos)),
+                whole.append((ai_jword(e.ja, e.ja_pos),
                               Candidate(e.ja, "ai", lemma=e.ja, note=e.note, hanja=e.hanja)))
+            whole += self.kr_verbs(noun.form + t.form, "VA" if t.tag == "XSA" else "VV", {w.text for w, _ in whole})
         for n in noun.nouns or []:
             if n.cand.source == "keep" and whole:
                 continue

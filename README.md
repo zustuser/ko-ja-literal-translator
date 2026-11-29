@@ -36,6 +36,9 @@ python scripts/build_data.py       # JMdict·Unihan 을 받아 색인 생성 (�
 `build_data.py`가 하는 일:
 - `data/raw/`에 받는 것: [jmdict-simplified](https://github.com/scriptin/jmdict-simplified) 최신 릴리스(약 11MB), Unicode `Unihan.zip`(약 8MB)
 - 만드는 것: `data/jmdict.sqlite`(약 64MB). JMdict 항목, 표기 색인, 한글음 → 한자어 역색인이 들어 있습니다.
+- 한국어기초사전(국립국어원) 전체 JSON(약 84MB, 로그인 불필요)도 받아 `data/krdict.sqlite`를 만듭니다.
+  표제어 48,827개의 **원어 한자**(30,072개)와 뜻별 **일본어 대역어**(JMdict로 확인된 79,842개)가 들어 있습니다.
+  건너뛰려면 `--no-krdict`, 따로 만들려면 `python scripts/build_krdict.py`를 씁니다.
 - 다시 만들려면 `--force`를 붙입니다.
 
 ## 사용법
@@ -115,6 +118,8 @@ r.to_dict()                         # 웹 API 와 같은 JSON 구조
 파일 구성:
 - `core.tsv`: 고유어, 대명사, 의존명사, 부사, 동사·형용사, 한자가 같지만 뜻이 다른 말
 - `sino.tsv`: 자주 쓰는 한자어와 외래어
+- `basic.tsv`: 일상 기본어 보충 (신체·음식·동사·형용사·부사)
+- `youtube.tsv`: 구어·시사 어휘 (슈카월드·ReHacQ 최근 영상 60편 스크립트의 빈도 상위 빈틈에서 작성)
 - `generated.tsv`: 아래 `generate` 명령이 추가하는 파일
 
 ```bash
@@ -125,11 +130,63 @@ python scripts/build_ai_dict.py generate --words words.txt --limit 100
 
 `generate`는 Claude API(`claude-opus-5-5`, 구조화 출력)를 씁니다. 결과는 JMdict에 실제로 있는 표제어만 받아들입니다. 사용하려면 `ANTHROPIC_API_KEY`나 `ant auth login` 자격 증명이 필요하고, 호출 비용이 듭니다. 생성된 항목은 사람이 검토한 뒤 `core.tsv`/`sino.tsv`로 옮기는 것을 권장합니다.
 
+## 기본 단어 보충하기
+
+번역 결과에 `〔고프〕する`처럼 `〔 〕`가 남거나, 가나 음역·엉뚱한 한자음(お腹 → 오나카, 窓 → 창)이 나오면 그 단어가 사전에 없다는 뜻입니다. 보충 순서는 이렇습니다.
+
+**1. 빠진 단어 찾기** (API 불필요)
+
+```bash
+python scripts/build_ai_dict.py missing "배가 고프네." "喉が渇いた。"
+python scripts/build_ai_dict.py missing --text 내문장들.txt          # 한·일 섞여 있어도 됨
+python scripts/build_ai_dict.py missing --text 내문장들.txt --append # user.tsv 에 빈 양식으로 추가
+```
+
+한자어처럼 한자음으로 처리되는 말은 빼고, 실제로 빈 단어만 빈도순으로 보여 줍니다.
+
+**2. `data/ai_dict/user.tsv`(또는 아무 이름의 `.tsv`)에 한 줄씩 채우기** (탭으로 구분)
+
+```
+ko	ko_pos	ja	ja_pos	hanja	note	jmdict_id
+고프다	VA	空く	v5k		배가 고프다	
+목	NNG	首	n		신체	
+목	NNG	喉	n		목구멍	
+차리다	VV	用意	vs		밥을 차리다	
+창문	NNG	窓	n	窓門	창문	
+```
+
+- 용언은 `-다` 기본형으로 씁니다. `ko_pos`는 Kiwi 품사입니다(NNG 명사, VV 동사, VA 형용사, MAG 부사, NP 대명사, NNB 의존명사).
+- `ja_pos`는 JMdict 품사입니다(n, v1, v5k/v5r/v5u…, adj-i, adj-na, adv, `vs`=명사+する).
+- 뜻이 여럿이면 줄을 여러 개 씁니다. 그러면 동음이의어 후보로 나오고, `note`가 후보 옆에 표시됩니다.
+- 한자어는 `hanja`에 한국식 한자를 적으면, 같은 음의 한자어 가운데 그 한자가 먼저 나옵니다.
+- 한 줄이 양방향에 모두 쓰입니다(목 → 首/喉, 喉 → 목).
+- 일본어 칸이 빈 줄은 무시되므로 `--append`로 만든 양식을 천천히 채워도 됩니다.
+- 파일을 저장하면 실행 중인 웹 서버에도 바로 반영됩니다(재시작 불필요).
+
+**3. 검증**
+
+```bash
+python scripts/build_ai_dict.py validate   # 일본어가 JMdict 표제어인지 확인하고 jmdict_id 채우기
+python -m pytest                           # 회귀 테스트
+```
+
+**많이 넣고 싶을 때 (Claude API)**
+
+```bash
+python scripts/build_ai_dict.py generate --text 내문장들.txt --limit 200
+```
+
+사전에 없는 한국어 단어를 골라 Claude에게 일본어 대응어를 묻고, JMdict에 있는 표제어만 `generated.tsv`에 넣습니다. API 키가 필요하고 호출 비용이 듭니다. 결과는 한 번 훑어보는 것을 권장합니다.
+
 ## 규칙 바꾸기
 
 1. `kojalit/grammar.py`의 표를 고칩니다. 예를 들어 `JA_STEM_AUX`에 `"合う": "together"`를 추가하고, 대응하는 한국어를 `KO_OP_PREFIX`나 `KO_OP_MORPHS`에 넣습니다.
 2. 일본어 형태가 새로 필요하면 `kojalit/jconj.py`의 `derive()`에 추가합니다.
 3. `python scripts/gen_rules.py`로 `docs/RULES.md`를 다시 생성하고, `python -m pytest`로 회귀 테스트를 돌립니다.
+
+## 기획
+
+앞으로의 개선 항목은 [`docs/기획서.md`](docs/기획서.md)에 정리되어 있습니다.
 
 ## 한계
 
@@ -146,6 +203,7 @@ python scripts/build_ai_dict.py generate --words words.txt --limit 100
 | `data/ai_dict/*.tsv` | CC BY-SA 4.0 | AI가 생성한 비공식 데이터. JMdict 항목에 연결된 파생 데이터이므로 JMdict과 같은 조건 |
 | [JMdict](https://www.edrdg.org/jmdict/j_jmdict.html) (EDRDG) | CC BY-SA 4.0 | 일본어 사전. 저장소에 포함하지 않고 `build_data.py`가 내려받음 |
 | [jmdict-simplified](https://github.com/scriptin/jmdict-simplified) | CC BY-SA 4.0 (데이터) | JMdict의 JSON 변환본 |
+| [한국어기초사전](https://krdict.korean.go.kr) (국립국어원) | CC BY-SA 2.0 KR | 원어 한자·일본어 대역어. 저장소에 포함하지 않고 `build_krdict.py`가 내려받음. 번역 후보에 `기초사전`으로 표시 |
 | [Unicode Unihan](https://www.unicode.org/charts/unihan.html) | Unicode License v3 | 한자 → 한국 한자음(`kHangul`), 신자체/구자체 변이 |
 | [Kiwi (kiwipiepy)](https://github.com/bab2min/kiwipiepy) | LGPL-3.0 | 한국어 형태소 분석과 생성(`join`) |
 | [fugashi](https://github.com/polm/fugashi) | MIT | MeCab 파이썬 래퍼 |

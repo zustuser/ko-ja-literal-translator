@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from .. import __version__, aidict, jmdict
+from .. import __version__, aidict, jmdict, krdict
 from ..translator import Translator
 
 STATIC = Path(__file__).parent / "static"
@@ -38,7 +38,7 @@ def index():
 def info():
     m = jmdict.meta()
     return {"version": __version__, "jmdict": m.get("jmdict_version"), "jmdict_date": m.get("dict_date"),
-            "ai_dict_entries": len(aidict.entries())}
+            "ai_dict_entries": len(aidict.entries()), "krdict": krdict.meta().get("edition")}
 
 
 @app.post("/api/translate")

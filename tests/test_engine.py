@@ -99,3 +99,81 @@ def test_ja2ko_literal_hanja(tr):
 def test_detect():
     assert detect_direction("안녕하세요") == "ko2ja"
     assert detect_direction("こんにちは") == "ja2ko"
+
+
+# ── 기본어 보충 (basic.tsv) · 사전 도구 ───────────────────
+@pytest.mark.parametrize("src,out", [
+    ("배가 고프네", "お腹が空くなあ"),
+    ("엄마가 밥을 차려 주셨다.", "ママがご飯を用意してくれた。"),   # vs 항목 → 用意する
+    ("お腹が空いた。", "배가 고팠다."),
+    ("足を怪我した。", "발을 다쳤다."),                             # 명사+する → AI 용언
+    ("眠くて早く寝た。", "졸려서 빠르게 잤다."),                    # 형용사 연용형 → -게
+])
+def test_basic_vocab(tr, src, out):
+    assert tr.translate(src).text == out
+
+
+def test_missing_finds_gaps(tr):
+    from kojalit import gaps
+
+    ko = gaps.missing_ko("밥을 먹었다. 쀍쀍하다가 휑뎅그렁했다.", tr.kiwi)
+    assert all(r["ko"] != "먹다" for r in ko)          # 사전에 있는 말은 보고하지 않음
+    ja = gaps.missing_ja("学校に行く。", tr.tagger)
+    assert ja == []                                      # 한자어·사전 단어만 있음
+
+
+def test_aidict_reload(tmp_path, monkeypatch):
+    from kojalit import aidict
+
+    monkeypatch.setattr(aidict, "AI_DICT_DIR", tmp_path)
+    (tmp_path / "a.tsv").write_text("ko\tko_pos\tja\tja_pos\thanja\tnote\tjmdict_id\n가나\tNNG\t仮名\tn\t\t\t\n",
+                                    encoding="utf-8")
+    assert [e.ja for e in aidict.lookup_ko("가나", "NNG")] == ["仮名"]
+    import os, time
+    time.sleep(0.01)
+    p = tmp_path / "b.tsv"
+    p.write_text("ko\tko_pos\tja\tja_pos\thanja\tnote\tjmdict_id\n가나\tNNG\t\tn\t\t미완성\t\n", encoding="utf-8")
+    os.utime(p)
+    assert len(aidict.lookup_ko("가나", "NNG")) == 1     # 새 파일 반영, 일본어 빈 줄은 무시
+
+
+# ── 복합 조사 · 구어 어휘 (youtube.tsv) ─────────────────────
+@pytest.mark.parametrize("src,out", [
+    ("政治について話しましょう。", "정치에 대해서 말합시다."),
+    ("人によって違う。", "사람에 의해 다르다."),
+    ("教師として働いています。", "교사로서 일하고 있습니다."),
+    ("政府に対して怒っている。", "정부에 대해 화내고 있다."),
+])
+def test_ja_compound_particles(tr, src, out):
+    assert tr.translate(src, "ja2ko").text == out
+
+
+def test_colloquial_vocab(tr):
+    assert tr.translate("굉장히 재밌다.", "ko2ja").text == "すごく面白い。"
+    assert tr.translate("やっぱりすごい。", "ja2ko").text == "역시 엄청나다."
+
+
+# ── 한국어기초사전 (data/krdict.sqlite 가 있을 때만) ─────────────
+from kojalit import krdict  # noqa: E402
+
+needs_kr = pytest.mark.skipif(not krdict.available(), reason="scripts/build_krdict.py 를 먼저 실행")
+
+
+@needs_kr
+@pytest.mark.parametrize("src,word,first", [
+    ("시위가 벌어졌습니다.", "시위", "示威"),        # 侍衛 아님 — 기초사전 원어 한자
+    ("공교육 개선을 촉구했다.", "개선", "改善"),     # 改選 아님
+    ("전에도 몇 번 했다.", "전", "前"),              # 銭 아님
+    ("이번 주제", "이번", "今度"),                    # 二番 아님 — 한자 원어 없는 말은 뜻으로
+])
+def test_krdict_hanja_ranking(tr, src, word, first):
+    assert cands(tr.translate(src, "ko2ja"), word)[0] == first
+
+
+@needs_kr
+def test_krdict_meaning_candidates(tr):
+    r = tr.translate("저는 학교에서 공부했습니다.", "ko2ja")
+    assert "学習しました" in cands(r, "공부했습니다")        # 기초사전 대역어
+    r = tr.translate("部屋を掃除した。", "ja2ko")
+    assert r.text == "방을 소제했다."
+    assert "청소했다" in cands(r, "掃除した")

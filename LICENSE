@@ -26,5 +26,7 @@ This license covers the source code only. Data files have their own licenses:
 - data/ai_dict/*.tsv  — CC BY-SA 4.0 (keyed to JMdict entries; see README)
 - data/hanja_hangul.tsv, data/kyuji_shinji.tsv — derived from Unicode Unihan,
   Unicode License v3 (https://www.unicode.org/license.txt)
+- 한국어기초사전 / Basic Korean Dictionary (National Institute of Korean Language;
+  downloaded by scripts/build_krdict.py, not redistributed here) — CC BY-SA 2.0 KR
 - JMdict (downloaded by scripts/build_data.py, not redistributed here) —
   EDRDG licence, CC BY-SA 4.0 (https://www.edrdg.org/edrdg/licence.html)
